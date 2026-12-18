@@ -1,0 +1,37 @@
+{
+  "name": "sell-away-goods-server",
+  "version": "1.0.0",
+  "description": "RESTful backend API for **Sell Away Goods**, a community buy-and-sell marketplace for pre-owned products.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "nodemon index.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mahenaj-tabassum/Sell-Away-Goods-Server.git"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/mahenaj-tabassum/Sell-Away-Goods-Server/issues"
+  },
+  "homepage": "https://github.com/mahenaj-tabassum/Sell-Away-Goods-Server#readme",
+  "dependencies": {
+    "@google/genai": "^3.11.1",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
+    "jose": "^6.3.1",
+    "mongoose": "^9.13.6",
+    "morgan": "^1.12.1",
+    "stripe": "^23.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  }
+}
