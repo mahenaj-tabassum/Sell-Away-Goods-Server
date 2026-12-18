@@ -1,5 +1,5 @@
 import "dotenv/config";
-import mongoose from "mongoose";
+import "./src/modules/models.js";
 import app from "./src/app.js";
 import { connectDB } from "./src/config/db.js";
 
