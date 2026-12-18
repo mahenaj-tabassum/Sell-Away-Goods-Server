@@ -56,6 +56,7 @@ const errorHandler = (err, req, res, next) => {
   if (statusCode >= 500) console.error("❌", err);
 
   const response = { success: false, message };
+  if (err instanceof ApiError && err.code) response.code = err.code;
   if (errors) response.errors = errors;
   if (process.env.NODE_ENV !== "production") response.stack = err.stack;
 
