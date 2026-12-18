@@ -15,6 +15,9 @@ const sellerApplicationSchema = new Schema(
     },
     reviewedBy: { type: Schema.Types.ObjectId, ref: "User" },
     reviewedAt: { type: Date },
+    rejectionReason: { type: String, trim: true, maxlength: 500 },
+    // false = admin has decided but the applicant has not seen it yet
+    decisionSeen: { type: Boolean, default: true },
   },
   { timestamps: true, collection: "sellerApplications" },
 );
