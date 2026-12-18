@@ -4,6 +4,7 @@ import { getJwtConfig } from "../config/auth.js";
 import User from "../modules/users/user.model.js";
 import ApiError from "../utils/ApiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
+import { ROLES } from "../constants/roles.js";
 
 const ALLOWED_ALGORITHMS = ["EdDSA", "RS256", "ES256"];
 
@@ -94,7 +95,7 @@ export const authenticate = asyncHandler(async (req, res, next) => {
     name: user.name,
     email: user.email,
     profileImage: user.profileImage ?? null,
-    role: user.role ?? "user",
+    role: Object.values(ROLES).includes(user.role) ? user.role : ROLES.USER,
     sellerStatus: user.sellerStatus ?? null,
   };
 
