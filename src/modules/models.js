@@ -5,3 +5,6 @@ import "./orders/order.model.js";
 import "./payments/payment.model.js";
 import "./reviews/review.model.js";
 import "./sellerApplications/sellerApplication.model.js";
+import "./notifications/notification.model.js";
+import "./uploads/upload.model.js";
+import "./uploads/document.model.js";

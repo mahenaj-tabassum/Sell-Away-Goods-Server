@@ -5,19 +5,22 @@ import morgan from "morgan";
 
 import routes from "./routes/index.js";
 import { apiLimiter } from "./middleware/rateLimiter.js";
+import { sanitizeInput } from "./middleware/sanitizeInput.js";
 import notFound from "./middleware/notFound.js";
 import errorHandler from "./middleware/errorHandler.js";
 import ApiError from "./utils/ApiError.js";
+import { handleWebhook } from "./controllers/payments/payment.webhook.controller.js";
 
 const app = express();
 
-// Needed behind proxies (Vercel, Render, Railway) so rate limiting sees the real IP
+app.disable("x-powered-by");
+// Needed behind a proxy (Render, Railway, Vercel) so rate limiting sees the real IP
 app.set("trust proxy", 1);
 
 // Security headers
 app.use(helmet());
 
-// CORS: allow only the configured frontend origin(s)
+// CORS: only the configured frontend origin(s)
 const allowedOrigins = (process.env.CLIENT_URL || "")
   .split(",")
   .map((origin) => origin.trim().replace(/\/$/, ""))
@@ -26,7 +29,7 @@ const allowedOrigins = (process.env.CLIENT_URL || "")
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow non-browser tools (Postman, curl, server-to-server) with no Origin header
+      // No Origin header = Postman, curl, Stripe server-to-server
       if (!origin || allowedOrigins.includes(origin))
         return callback(null, true);
       return callback(
@@ -36,34 +39,41 @@ app.use(
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
+    maxAge: 600,
   }),
 );
-
-// NOTE (Phase: Payments): the Stripe webhook route must be mounted here with
-// express.raw({ type: 'application/json' }) BEFORE express.json() below.
-
-// Body parsing
-app.use(express.json({ limit: "10mb" }));
-app.use(express.urlencoded({ extended: true }));
 
 // Request logging
 if (process.env.NODE_ENV !== "test") {
   app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 }
 
-// Rate limiting for all API routes
+// Stripe webhook needs the raw body to verify the signature
+app.post(
+  "/api/v1/payments/webhook",
+  express.raw({ type: "application/json" }),
+  handleWebhook,
+);
+
+// Rate limit BEFORE parsing bodies, so floods are cheap to reject
 app.use("/api", apiLimiter);
 
-// Root route
-app.get("/", (req, res) => {
-  res.json({
-    success: true,
-    message: "Sell Away Goods API is running",
-    version: "v1",
-  });
+// Images are uploaded as multipart files and stored as URLs, so JSON stays small
+app.use(express.json({ limit: "100kb" }));
+app.use(express.urlencoded({ extended: false, limit: "10kb" }));
+
+// API responses can contain private data: never cache them
+app.use("/api", (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
 });
 
-// API routes
+app.use("/api", sanitizeInput);
+
+app.get("/", (req, res) => {
+  res.json({ success: true, message: "Sell Away Goods API is running" });
+});
+
 app.use("/api/v1", routes);
 
 // 404 + centralized error handling (must be last)

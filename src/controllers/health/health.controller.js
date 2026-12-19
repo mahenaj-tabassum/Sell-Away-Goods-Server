@@ -13,9 +13,12 @@ export const getHealth = (req, res) => {
     data: {
       status: isHealthy ? "ok" : "degraded",
       database: dbState,
-      uptime: `${Math.floor(process.uptime())}s`,
-      environment: process.env.NODE_ENV || "development",
       timestamp: new Date().toISOString(),
+      // Internals only in development
+      ...(process.env.NODE_ENV === "development" && {
+        uptime: `${Math.floor(process.uptime())}s`,
+        environment: process.env.NODE_ENV,
+      }),
     },
   });
 };
