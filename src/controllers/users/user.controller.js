@@ -65,7 +65,7 @@ export const listUsers = asyncHandler(async (req, res) => {
   const filter = {};
   if (role) filter.role = role;
   if (sellerStatus) filter.sellerStatus = sellerStatus;
-  if (isBanned) filter.isBanned = isBanned === "true";
+  if (isBanned !== undefined) filter.isBanned = isBanned;
   if (search) {
     const regex = new RegExp(escapeRegex(search), "i");
     filter.$or = [{ name: regex }, { email: regex }];
@@ -169,17 +169,22 @@ export const promoteToSeller = asyncHandler(async (req, res) => {
 
   const business = promoteToSellerSchema.parse(req.body ?? {});
 
-  const target = await User.findById(id).select("role isBanned").lean();
+  const target = await User.findById(id)
+    .select("role sellerStatus isBanned")
+    .lean();
   if (!target) throw new ApiError(404, "User not found");
 
   if (target.role === ROLES.ADMIN) {
     throw new ApiError(400, "Admin accounts cannot be promoted to seller");
   }
-  if (target.role === ROLES.SELLER) {
-    throw new ApiError(
-      409,
-      "This account is already a seller. Use seller management to change its status",
-    );
+  // Only an APPROVED seller is blocked. A seller who registered with
+  // "I want to Sell" but is still pending (or was rejected) can be approved here,
+  // so the admin is never stuck when no document was submitted.
+  if (
+    target.role === ROLES.SELLER &&
+    target.sellerStatus === SELLER_STATUS.APPROVED
+  ) {
+    throw new ApiError(409, "This account is already an approved seller");
   }
   if (target.isBanned) {
     throw new ApiError(400, "Unban this user before promoting");

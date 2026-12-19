@@ -45,11 +45,13 @@ export const listAdminListings = asyncHandler(async (req, res) => {
     limit,
   } = adminListQuerySchema.parse(req.query);
 
-  const filter = { isDeleted: isDeleted === "true" ? true : NOT_DELETED };
+  // isFeatured and isDeleted are already real booleans (or undefined) here,
+  // because the validator converts the query strings
+  const filter = { isDeleted: isDeleted ? true : NOT_DELETED };
   if (status) filter.status = status;
   if (categoryId) filter.categoryId = categoryId;
   if (sellerId) filter.sellerId = sellerId;
-  if (isFeatured) filter.isFeatured = isFeatured === "true";
+  if (isFeatured !== undefined) filter.isFeatured = isFeatured;
 
   if (search) {
     const regex = new RegExp(escapeRegex(search), "i");

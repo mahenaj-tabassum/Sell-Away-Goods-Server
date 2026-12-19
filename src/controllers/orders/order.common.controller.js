@@ -176,7 +176,7 @@ export const getOrderReceipt = asyncHandler(async (req, res) => {
   ]);
 
   const receipt = {
-    receiptNo: `BCH-${String(order._id).slice(-8).toUpperCase()}`,
+    receiptNo: `SAG-${String(order._id).slice(-8).toUpperCase()}`,
     orderId: order._id,
     orderDate: order.createdAt,
     paidAt: payment?.createdAt ?? null,
