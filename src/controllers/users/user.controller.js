@@ -5,6 +5,7 @@ import ApiError from "../../utils/ApiError.js";
 import asyncHandler from "../../utils/asyncHandler.js";
 import sendResponse from "../../utils/sendResponse.js";
 import { assertValidObjectId } from "../../utils/validateObjectId.js";
+import { notifyAccountStatus } from "../../services/notification.service.js";
 import { ROLES, SELLER_STATUS } from "../../constants/roles.js";
 import {
   updateProfileSchema,
@@ -149,6 +150,8 @@ const setBanState = (shouldBan) =>
       .select("name email role sellerStatus isBanned")
       .lean();
 
+    await notifyAccountStatus(user._id, shouldBan ? "banned" : "unbanned");
+
     return sendResponse(res, {
       message: shouldBan
         ? "User banned successfully"
@@ -209,6 +212,8 @@ export const promoteToSeller = asyncHandler(async (req, res) => {
       },
     },
   );
+
+  await notifyAccountStatus(user._id, "promoted");
 
   return sendResponse(res, {
     message: "User promoted to seller successfully",

@@ -37,5 +37,7 @@ const userSchema = new Schema(
 userSchema.index({ role: 1, sellerStatus: 1 });
 userSchema.index({ name: 1 });
 userSchema.index({ createdAt: -1 });
+// buildPublicFilter() looks up banned users on every public listing request
+userSchema.index({ isBanned: 1 });
 
 export default mongoose.model("User", userSchema);

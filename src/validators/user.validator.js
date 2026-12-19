@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ROLES, SELLER_STATUS } from "../constants/roles.js";
+import { imageUrl } from "./common.js";
 
 const phone = z
   .string()
@@ -16,12 +17,7 @@ export const updateProfileSchema = z
       .min(2, "Name must be at least 2 characters")
       .max(60, "Name is too long"),
     // null removes the image
-    profileImage: z
-      .url({
-        protocol: /^https?$/,
-        message: "Profile image must be a valid http(s) URL",
-      })
-      .nullable(),
+    profileImage: imageUrl.nullable(),
     phone: z.union([z.literal(""), phone]),
     address: z.string().trim().max(200, "Address is too long"),
     businessName: z
@@ -44,7 +40,10 @@ export const listUsersQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   role: z.enum(Object.values(ROLES)).optional(),
   sellerStatus: z.enum(Object.values(SELLER_STATUS)).optional(),
-  isBanned: z.enum(["true", "false"]).optional(),
+  isBanned: z
+    .enum(["true", "false"])
+    .transform((v) => v === "true")
+    .optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });
