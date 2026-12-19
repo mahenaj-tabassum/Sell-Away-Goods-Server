@@ -5,6 +5,7 @@ const { Schema } = mongoose;
 const categorySchema = new Schema(
   {
     name: { type: String, required: true, trim: true },
+    slug: { type: String, required: true, lowercase: true, trim: true },
     description: { type: String, trim: true },
     image: { type: String },
     isActive: { type: Boolean, default: true },
@@ -18,5 +19,6 @@ categorySchema.index(
   { unique: true, collation: { locale: "en", strength: 2 } },
 );
 categorySchema.index({ isActive: 1 });
+categorySchema.index({ slug: 1 }, { unique: true });
 
 export default mongoose.model("Category", categorySchema);
