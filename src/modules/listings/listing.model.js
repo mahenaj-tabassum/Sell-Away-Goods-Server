@@ -36,6 +36,15 @@ const listingSchema = new Schema(
     views: { type: Number, default: 0, min: 0 },
     // Soft delete: keeps history safe when a listing already has orders
     isDeleted: { type: Boolean, default: false },
+
+    // Moderation
+    rejectionReason: { type: String, trim: true, maxlength: 500 },
+    removalReason: { type: String, trim: true, maxlength: 500 },
+    removedByAdmin: { type: Boolean, default: false },
+    reviewedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    reviewedAt: { type: Date },
+    // false = admin has decided but the seller has not seen it yet
+    decisionSeen: { type: Boolean, default: true },
   },
   { timestamps: true, collection: "listings" },
 );
