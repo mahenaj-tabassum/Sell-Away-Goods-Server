@@ -1,13 +1,18 @@
 import { ZodError } from "zod";
+import multer from "multer";
 import ApiError from "../utils/ApiError.js";
 
 // eslint-disable-next-line no-unused-vars
 const errorHandler = (err, req, res, next) => {
-  let statusCode = err.statusCode || 500;
-  let message = err.message || "Internal Server Error";
-  let errors = err.errors || null;
+  // Details are shown ONLY in development. Unset or misspelled NODE_ENV stays safe.
+  const dev = process.env.NODE_ENV === "development";
+  const isApiError = err instanceof ApiError;
 
-  // Zod validation errors
+  let statusCode = Number(err.statusCode || err.status) || 500;
+  let message = err.message || "Internal Server Error";
+  let errors = isApiError ? err.errors : null;
+  const code = isApiError ? err.code : null;
+
   if (err instanceof ZodError) {
     statusCode = 400;
     message = "Validation failed";
@@ -15,50 +20,42 @@ const errorHandler = (err, req, res, next) => {
       field: issue.path.join("."),
       message: issue.message,
     }));
-  }
-
-  // Mongoose schema validation errors
-  else if (err.name === "ValidationError" && err.errors) {
+  } else if (err instanceof multer.MulterError) {
+    const tooLarge = err.code === "LIMIT_FILE_SIZE";
+    statusCode = tooLarge ? 413 : 400;
+    message = tooLarge ? "File is too large" : "Invalid upload request";
+    errors = [{ field: err.field || "file", message }];
+  } else if (err.name === "ValidationError" && err.errors) {
     statusCode = 400;
     message = "Validation failed";
     errors = Object.values(err.errors).map((e) => ({
       field: e.path,
       message: e.message,
     }));
-  }
-
-  // Invalid ObjectId or bad cast
-  else if (err.name === "CastError") {
+  } else if (err.name === "CastError") {
     statusCode = 400;
-    message = `Invalid ${err.path}: ${err.value}`;
-  }
-
-  // Duplicate key (unique index)
-  else if (err.code === 11000) {
+    message = `Invalid ${err.path}`;
+  } else if (err.code === 11000) {
     statusCode = 409;
     const field = Object.keys(err.keyValue || {})[0];
     message = field ? `Duplicate value for field: ${field}` : "Duplicate value";
-  }
-
-  // Malformed JSON body
-  else if (err.type === "entity.parse.failed") {
+  } else if (err.type === "entity.parse.failed") {
     statusCode = 400;
     message = "Invalid JSON in request body";
-  }
-
-  // Unknown, non-operational errors: never leak internals in production
-  else if (!(err instanceof ApiError) && !err.statusCode) {
-    statusCode = 500;
-    if (process.env.NODE_ENV === "production")
-      message = "Internal Server Error";
+  } else if (err.type === "entity.too.large") {
+    statusCode = 413;
+    message = "Request body is too large";
+  } else if (!isApiError && statusCode >= 500 && !dev) {
+    // Unknown server errors never leak internals
+    message = "Internal Server Error";
   }
 
   if (statusCode >= 500) console.error("❌", err);
 
   const response = { success: false, message };
-  if (err instanceof ApiError && err.code) response.code = err.code;
+  if (code) response.code = code;
   if (errors) response.errors = errors;
-  if (process.env.NODE_ENV !== "production") response.stack = err.stack;
+  if (dev) response.stack = err.stack;
 
   res.status(statusCode).json(response);
 };

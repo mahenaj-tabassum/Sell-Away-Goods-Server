@@ -8,6 +8,15 @@ import { ROLES } from "../constants/roles.js";
 
 const ALLOWED_ALGORITHMS = ["EdDSA", "RS256", "ES256"];
 
+// Comma-separated list in .env: ADMIN_EMAILS=admin@gmail.com,other@gmail.com
+const adminEmails = () =>
+  new Set(
+    (process.env.ADMIN_EMAILS || "")
+      .split(",")
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean),
+  );
+
 const extractToken = (req) => {
   const header = req.headers.authorization;
   if (!header) return null;
@@ -90,12 +99,27 @@ export const authenticate = asyncHandler(async (req, res, next) => {
     );
   }
 
+  let role = Object.values(ROLES).includes(user.role) ? user.role : ROLES.USER;
+
+  // Even if a database record says "admin", it only counts for the listed emails
+  const allowlist = adminEmails();
+  if (
+    role === ROLES.ADMIN &&
+    allowlist.size > 0 &&
+    !allowlist.has(String(user.email).toLowerCase())
+  ) {
+    console.warn(
+      `🚨 Admin role ignored for ${user.email}: not in ADMIN_EMAILS`,
+    );
+    role = ROLES.USER;
+  }
+
   req.user = {
     id: user._id.toString(),
     name: user.name,
     email: user.email,
     profileImage: user.profileImage ?? null,
-    role: Object.values(ROLES).includes(user.role) ? user.role : ROLES.USER,
+    role,
     sellerStatus: user.sellerStatus ?? null,
   };
 
