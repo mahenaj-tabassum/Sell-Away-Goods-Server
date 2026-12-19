@@ -5,7 +5,13 @@ import ApiError from "../../utils/ApiError.js";
 import asyncHandler from "../../utils/asyncHandler.js";
 import sendResponse from "../../utils/sendResponse.js";
 import { assertValidObjectId } from "../../utils/validateObjectId.js";
+import { notifySellerApplicationDecision } from "../../services/notification.service.js";
 import { ROLES, SELLER_STATUS } from "../../constants/roles.js";
+import Document from "../../modules/uploads/document.model.js";
+import {
+  parseDocumentRef,
+  documentUrl,
+} from "../../services/upload.service.js";
 import {
   submitApplicationSchema,
   listApplicationsQuerySchema,
@@ -55,9 +61,30 @@ export const submitApplication = asyncHandler(async (req, res) => {
     );
   }
 
-  try {
-    const application = await SellerApplication.create({ userId, ...data });
+  // The document must be one THIS user uploaded through /uploads/document
+  const documentId = parseDocumentRef(data.nidOrDocument);
+  const ownsDocument =
+    documentId && (await Document.exists({ _id: documentId, userId }));
+  if (!ownsDocument) {
+    throw new ApiError(
+      400,
+      "Upload your NID or document first, then submit the application",
+      [
+        {
+          field: "nidOrDocument",
+          message: "Document not found. Please upload it again",
+        },
+      ],
+      "INVALID_DOCUMENT",
+    );
+  }
 
+  try {
+    const application = await SellerApplication.create({
+      userId,
+      ...data,
+      nidOrDocument: documentUrl(documentId),
+    });
     return sendResponse(res, {
       statusCode: 201,
       message: "Application submitted. An admin will review it soon",
@@ -281,6 +308,11 @@ export const approveApplication = asyncHandler(async (req, res) => {
     decision: SELLER_STATUS.APPROVED,
   });
 
+  await notifySellerApplicationDecision({
+    userId: data.application.userId,
+    approved: true,
+  });
+
   return sendResponse(res, {
     message: "Application approved. The user is now a seller",
     data,
@@ -297,6 +329,12 @@ export const rejectApplication = asyncHandler(async (req, res) => {
     id,
     adminId: req.user.id,
     decision: SELLER_STATUS.REJECTED,
+    reason,
+  });
+
+  await notifySellerApplicationDecision({
+    userId: data.application.userId,
+    approved: false,
     reason,
   });
 

@@ -9,11 +9,12 @@ import {
   approveApplication,
   rejectApplication,
 } from "../controllers/sellerApplications/sellerApplication.controller.js";
+import { applicationLimiter } from "../middleware/rateLimiter.js";
 
 const router = Router();
 
 // Applicant (must stay above "/:id" routes)
-router.post("/", requireAuth, submitApplication);
+router.post("/", requireAuth, applicationLimiter, submitApplication);
 router.get("/my", requireAuth, getMyApplication);
 router.patch("/my/seen", requireAuth, markDecisionSeen);
 

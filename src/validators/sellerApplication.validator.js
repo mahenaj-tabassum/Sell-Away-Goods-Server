@@ -14,12 +14,12 @@ export const submitApplicationSchema = z.object({
     .trim()
     .min(10, "Business description must be at least 10 characters")
     .max(1000, "Business description is too long"),
+  // The reference returned by POST /uploads/document (checked against the database)
   nidOrDocument: z
-    .url({
-      protocol: /^https?$/,
-      message: "Document must be a valid http(s) URL",
-    })
-    .max(500, "Document URL is too long"),
+    .string({ error: "Upload your NID or document first" })
+    .trim()
+    .min(1, "Upload your NID or document first")
+    .max(500, "Document reference is too long"),
 });
 
 export const listApplicationsQuerySchema = z.object({
