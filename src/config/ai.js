@@ -1,7 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 
-// Each individual Gemini request gets at most 8 seconds.
-export const AI_TIMEOUT_MS = 8_000;
+export const AI_TIMEOUT_MS = 15_000;
 
 let client;
 
@@ -24,4 +23,5 @@ export const getAI = () => {
   return client;
 };
 
-export const getAIModel = () => process.env.GEMINI_MODEL || "gemini-2.5-flash";
+export const getAIModel = () =>
+  process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
