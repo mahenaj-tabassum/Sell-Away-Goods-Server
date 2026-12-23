@@ -102,20 +102,13 @@ const findPaymentForSession = async (session) => {
   }).lean();
   if (bySession) return bySession;
 
-  // Rare: the server stopped before the session id was saved. Metadata links it back.
-  const metaId = session.metadata?.paymentId;
-  if (metaId && OBJECT_ID_REGEX.test(metaId)) {
-    return Payment.findOne({
-      _id: metaId,
-      $or: [
-        { gatewaySessionId: { $exists: false } },
-        { gatewaySessionId: null },
-      ],
-    }).lean();
+  // Fallback: metadata of a Stripe-signed or Stripe-retrieved session
+  const { paymentId, transactionId } = session.metadata ?? {};
+  if (paymentId && transactionId && OBJECT_ID_REGEX.test(paymentId)) {
+    return Payment.findOne({ _id: paymentId, transactionId }).lean();
   }
   return null;
 };
-
 // Money was taken but the item/order cannot be fulfilled: give it back automatically
 const refundUnfulfillable = async (payment, session, reason) => {
   try {
@@ -123,6 +116,13 @@ const refundUnfulfillable = async (payment, session, reason) => {
       {
         payment_intent: intentIdOf(session),
         reason: "requested_by_customer",
+        status: {
+          $in: [
+            PAYMENT_STATUS.PENDING,
+            PAYMENT_STATUS.FAILED,
+            PAYMENT_STATUS.PAID,
+          ],
+        },
         metadata: {
           paymentId: String(payment._id),
           orderId: String(payment.orderId),
@@ -195,38 +195,47 @@ export const finalizePaidSession = async (session) => {
     return { outcome: "UNKNOWN_SESSION" };
   }
 
-  if (payment.status === PAYMENT_STATUS.PAID) {
-    return { outcome: "ALREADY_PROCESSED", payment };
-  }
-  if (payment.status === PAYMENT_STATUS.REFUNDED) {
-    return { outcome: "REFUNDED", payment };
-  }
-
-  // Compare with OUR records. The redirect and the session data are not trusted blindly.
-  const valid =
-    session.amount_total === toMinorUnits(payment.amount, session.currency) &&
-    session.currency === getCurrency() &&
-    String(session.metadata?.orderId) === String(payment.orderId) &&
-    String(session.metadata?.paymentId) === String(payment._id);
-
-  if (!valid) {
-    console.error("🚨 Payment verification mismatch:", {
-      transactionId: payment.transactionId,
-      sessionAmount: session.amount_total,
-      expectedAmount: toMinorUnits(payment.amount, session.currency),
-      sessionCurrency: session.currency,
-    });
-    return { outcome: "VERIFICATION_FAILED", payment };
+  const checks = {
+    amount:
+      session.amount_total === toMinorUnits(payment.amount, session.currency),
+    currency: session.currency === getCurrency(),
+    orderId: String(session.metadata?.orderId) === String(payment.orderId),
+    paymentId: String(session.metadata?.paymentId) === String(payment._id),
+  };
+  const failed = Object.keys(checks).filter((key) => !checks[key]);
+  if (failed.length) {
+    console.error("🚨 Payment verification mismatch:", failed);
+    return {
+      outcome: "VERIFICATION_FAILED",
+      reason: failed.join(", "),
+      payment,
+    };
   }
 
   try {
     const result = await mongoose.connection.transaction(async (dbSession) => {
-      // 1. Only the first caller moves the payment to paid
+      const current = await Payment.findById(payment._id)
+        .session(dbSession)
+        .lean();
+      const existing = await Order.findById(payment.orderId)
+        .session(dbSession)
+        .lean();
+
+      if (current.status === PAYMENT_STATUS.REFUNDED) {
+        return { outcome: "REFUNDED", payment: current };
+      }
+      // Paid AND order already moved on = truly processed.
+      // Paid but order still pending = stuck, so continue and repair it.
+      if (
+        current.status === PAYMENT_STATUS.PAID &&
+        existing &&
+        existing.status !== ORDER_STATUS.PENDING
+      ) {
+        return { outcome: "ALREADY_PROCESSED", payment: current };
+      }
+
       const paid = await Payment.findOneAndUpdate(
-        {
-          _id: payment._id,
-          status: { $in: [PAYMENT_STATUS.PENDING, PAYMENT_STATUS.FAILED] },
-        },
+        { _id: payment._id },
         {
           $set: {
             status: PAYMENT_STATUS.PAID,
@@ -236,9 +245,7 @@ export const finalizePaidSession = async (session) => {
         },
         { session: dbSession, returnDocument: "after" },
       ).lean();
-      if (!paid) return { outcome: "ALREADY_PROCESSED" };
 
-      // 2. The order must still be waiting for this payment
       const order = await Order.findOneAndUpdate(
         {
           _id: payment.orderId,
@@ -260,7 +267,6 @@ export const finalizePaidSession = async (session) => {
         throw new PaymentConflictError("The order is no longer payable");
       }
 
-      // 3. The item must still be for sale (also protected by the unique paid-order index)
       const listing = await Listing.findOneAndUpdate(
         {
           _id: order.listingId,
@@ -274,20 +280,16 @@ export const finalizePaidSession = async (session) => {
         throw new PaymentConflictError("The listing is no longer available");
       }
 
-      // 4. Other buyers' open orders for this item are closed
-      // (their ids are read first, so they can be told about it after the commit)
-      const closedBuyerIds = await Order.distinct("buyerId", {
+      const others = {
         listingId: order.listingId,
         _id: { $ne: order._id },
         status: ORDER_STATUS.PENDING,
-      }).session(dbSession);
-
+      };
+      const closedBuyerIds = await Order.distinct("buyerId", others).session(
+        dbSession,
+      );
       await Order.updateMany(
-        {
-          listingId: order.listingId,
-          _id: { $ne: order._id },
-          status: ORDER_STATUS.PENDING,
-        },
+        others,
         {
           $set: {
             status: ORDER_STATUS.CANCELLED,
@@ -301,21 +303,13 @@ export const finalizePaidSession = async (session) => {
       return { outcome: "PAID", payment: paid, order, closedBuyerIds };
     });
 
-    // After the commit, so a transaction retry can never send these twice.
-    // Only the first caller gets "PAID", so the callback and webhook cannot both notify.
     if (result.outcome === "PAID") {
       await notifyPaymentConfirmed(result.order, result.closedBuyerIds);
     }
-
     return result;
   } catch (err) {
-    // E11000 = a unique "paid" index blocked a second successful payment
     if (err instanceof PaymentConflictError || err.code === 11000) {
-      const reason =
-        err instanceof PaymentConflictError
-          ? err.message
-          : "Another successful payment already exists for this item or order";
-      return refundUnfulfillable(payment, session, reason);
+      return refundUnfulfillable(payment, session, err.message);
     }
     throw err;
   }

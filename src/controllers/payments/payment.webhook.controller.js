@@ -30,12 +30,19 @@ export const handleWebhook = async (req, res) => {
 
   try {
     const object = event.data.object;
+    let result;
 
     switch (event.type) {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
         // Unpaid sessions (async methods) are ignored inside; the later event completes them
-        await finalizePaidSession(object);
+        result = await finalizePaidSession(object);
+        console.log(
+          "Webhook result:",
+          object.id,
+          result.outcome,
+          result.reason ?? "",
+        );
         break;
 
       case "checkout.session.async_payment_failed":
@@ -64,7 +71,11 @@ export const handleWebhook = async (req, res) => {
         break; // other events are not needed
     }
 
-    return res.json({ received: true });
+    return res.json({
+      received: true,
+      outcome: result?.outcome,
+      reason: result?.reason,
+    });
   } catch (err) {
     console.error(`❌ Webhook ${event.type} failed:`, err.message);
     // A 500 makes Stripe retry later
