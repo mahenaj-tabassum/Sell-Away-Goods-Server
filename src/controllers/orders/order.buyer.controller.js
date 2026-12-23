@@ -48,6 +48,7 @@ export const createOrder = asyncHandler(async (req, res) => {
   })
     .select("title images price sellerId")
     .lean();
+
   if (!listing) {
     throw new ApiError(
       404,
@@ -70,6 +71,7 @@ export const createOrder = asyncHandler(async (req, res) => {
     listingId,
     paymentStatus: PAYMENT_STATUS.PAID,
   });
+
   if (alreadySold) {
     throw new ApiError(
       409,
@@ -138,6 +140,7 @@ export const createOrder = asyncHandler(async (req, res) => {
         "ORDER_ALREADY_OPEN",
       );
     }
+
     throw err;
   }
 });
@@ -160,7 +163,9 @@ export const listMyOrders = asyncHandler(async (req, res) => {
       .skip((page - 1) * limit)
       .limit(limit)
       .lean(),
+
     Order.countDocuments(filter),
+
     Order.aggregate([
       { $match: { buyerId: new mongoose.Types.ObjectId(buyerId) } },
       { $group: { _id: "$status", count: { $sum: 1 } } },
@@ -213,19 +218,30 @@ export const cancelOrder = asyncHandler(async (req, res) => {
 export const markDelivered = asyncHandler(async (req, res) => {
   const { id } = req.params;
   assertValidObjectId(id, "order id");
+  const userId = req.user.id;
+
+  // Identify whether the logged-in user is this order's seller or buyer
+  const existing = await Order.findById(id).select("sellerId").lean();
+
+  const actor =
+    existing && isSameId(existing.sellerId, userId) ? "seller" : "buyer";
 
   const order = await Order.findOneAndUpdate(
     {
       _id: id,
-      buyerId: req.user.id,
+      [`${actor}Id`]: userId,
       status: ORDER_STATUS.SHIPPED,
       paymentStatus: PAYMENT_STATUS.PAID,
-      // blocked while any refund request is still open
       "refundRequest.status": { $nin: OPEN_REFUND_STATES },
     },
     {
-      $set: { status: ORDER_STATUS.DELIVERED },
-      $push: { statusHistory: historyEntry(ORDER_STATUS.DELIVERED) },
+      $set: {
+        status: ORDER_STATUS.DELIVERED,
+        deliveredBy: actor,
+      },
+      $push: {
+        statusHistory: historyEntry(ORDER_STATUS.DELIVERED),
+      },
     },
     { returnDocument: "after" },
   )
@@ -234,8 +250,8 @@ export const markDelivered = asyncHandler(async (req, res) => {
 
   if (!order) {
     await throwOrderUpdateError(id, {
-      userId: req.user.id,
-      party: "buyer",
+      userId,
+      party: actor,
       action: "marked as delivered",
       checkRefund: true,
     });
@@ -244,7 +260,7 @@ export const markDelivered = asyncHandler(async (req, res) => {
   await notifyOrderDelivered(order);
 
   return sendResponse(res, {
-    message: "Order marked as delivered. You can now leave a review",
+    message: "Order marked as delivered",
     data: { order },
   });
 });
@@ -259,8 +275,20 @@ export const requestRefund = asyncHandler(async (req, res) => {
       _id: id,
       buyerId: req.user.id,
       paymentStatus: PAYMENT_STATUS.PAID,
-      status: { $in: [ORDER_STATUS.CONFIRMED, ORDER_STATUS.SHIPPED] },
-      // one request per order
+
+      $or: [
+        {
+          status: {
+            $in: [ORDER_STATUS.CONFIRMED, ORDER_STATUS.SHIPPED],
+          },
+        },
+        {
+          status: ORDER_STATUS.DELIVERED,
+          deliveredBy: "seller",
+        },
+      ],
+
+      // One request per order
       "refundRequest.status": { $exists: false },
     },
     {
@@ -280,6 +308,7 @@ export const requestRefund = asyncHandler(async (req, res) => {
     const existing = await Order.findById(id)
       .select("buyerId refundRequest")
       .lean();
+
     if (existing && isSameId(existing.buyerId, req.user.id)) {
       if (existing.refundRequest?.status) {
         throw new ApiError(
@@ -290,6 +319,7 @@ export const requestRefund = asyncHandler(async (req, res) => {
         );
       }
     }
+
     await throwOrderUpdateError(id, {
       userId: req.user.id,
       party: "buyer",

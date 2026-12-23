@@ -36,26 +36,35 @@ const computeActions = (order, role, reviewed) => ({
     role === "buyer" &&
     order.status === ORDER_STATUS.PENDING &&
     order.paymentStatus !== PAYMENT_STATUS.PAID,
+
   canRequestRefund:
     role === "buyer" &&
     order.paymentStatus === PAYMENT_STATUS.PAID &&
-    [ORDER_STATUS.CONFIRMED, ORDER_STATUS.SHIPPED].includes(order.status) &&
+    ([ORDER_STATUS.CONFIRMED, ORDER_STATUS.SHIPPED].includes(order.status) ||
+      (order.status === ORDER_STATUS.DELIVERED &&
+        order.deliveredBy === "seller")) &&
     !order.refundRequest?.status,
+
   canMarkShipped:
     role === "seller" &&
     order.status === ORDER_STATUS.CONFIRMED &&
     order.paymentStatus === PAYMENT_STATUS.PAID &&
     !hasOpenRefund(order),
+
   canMarkDelivered:
-    role === "buyer" &&
+    (role === "buyer" || role === "seller") &&
     order.status === ORDER_STATUS.SHIPPED &&
     !hasOpenRefund(order),
+
   canReview:
     role === "buyer" && order.status === ORDER_STATUS.DELIVERED && !reviewed,
+
   canDownloadReceipt:
     role !== "seller" && PAID_STATES.includes(order.paymentStatus),
+
   // "processing" can be retried by an admin if the gateway call was interrupted
   canResolveRefund: role === "admin" && hasOpenRefund(order),
+
   refundInProgress: order.refundRequest?.status === REFUND_STATUS.PROCESSING,
 });
 
@@ -63,16 +72,19 @@ const loadOrderForViewer = async (id, user) => {
   assertValidObjectId(id, "order id");
 
   const order = await Order.findById(id).select("-__v").lean();
+
   if (!order) throw new ApiError(404, "Order not found");
 
   // Buyer of this order, seller of this order, or admin. Nobody else.
   assertOrderParticipant(order, user);
 
   const role = getViewerRole(order, user);
+
   // Sellers only see orders once money was taken
   if (role === "seller" && !PAID_STATES.includes(order.paymentStatus)) {
     throw new ApiError(404, "Order not found");
   }
+
   return { order, role };
 };
 
@@ -84,16 +96,20 @@ export const getOrderDetails = asyncHandler(async (req, res) => {
 
   const [buyer, seller, listing, payment, reviewed] = await Promise.all([
     User.findById(raw.buyerId).select("name email phone profileImage").lean(),
+
     User.findById(raw.sellerId)
       .select("name email phone profileImage businessName")
       .lean(),
+
     Listing.findById(raw.listingId)
-      .select("title images location status isDeleted")
+      .select("title images location status condition isDeleted")
       .lean(),
+
     Payment.findOne({ orderId: raw._id })
       .sort({ createdAt: -1 })
       .select("transactionId method status amount createdAt")
       .lean(),
+
     Review.exists({ orderId: raw._id }),
   ]);
 
@@ -105,11 +121,13 @@ export const getOrderDetails = asyncHandler(async (req, res) => {
       viewerRole: role,
       order,
       timeline: statusHistory ?? [],
+
       // Each side only sees what it needs about the other
       buyer:
         role === "buyer"
           ? null
           : pick(buyer, ["_id", "name", "email", "phone", "profileImage"]),
+
       seller:
         role === "seller"
           ? null
@@ -123,10 +141,20 @@ export const getOrderDetails = asyncHandler(async (req, res) => {
                 "businessName",
               ])
             : pick(seller, ["_id", "name", "profileImage", "businessName"]),
-      listing:
-        listing && !listing.isDeleted
-          ? pick(listing, ["_id", "title", "images", "location", "status"])
-          : null,
+
+      // Handle deleted or unavailable listings using the order snapshot
+      listing: {
+        _id: raw.listingId,
+        title: raw.listingSnapshot?.title ?? listing?.title ?? "Listing",
+        images:
+          listing && !listing.isDeleted
+            ? listing.images
+            : [raw.listingSnapshot?.image].filter(Boolean),
+        location: listing?.location,
+        status: listing?.status,
+        condition: listing?.condition,
+      },
+
       payment: pick(payment, [
         "transactionId",
         "method",
@@ -134,6 +162,7 @@ export const getOrderDetails = asyncHandler(async (req, res) => {
         "amount",
         "createdAt",
       ]),
+
       actions: computeActions(order, role, Boolean(reviewed)),
     },
   });
@@ -141,7 +170,7 @@ export const getOrderDetails = asyncHandler(async (req, res) => {
 
 /**
  * GET /orders/:id/receipt            -> JSON receipt data
- * GET /orders/:id/receipt?format=pdf -> downloadable PDF (send the Bearer token and read it as a blob)
+ * GET /orders/:id/receipt?format=pdf -> downloadable PDF
  */
 export const getOrderReceipt = asyncHandler(async (req, res) => {
   const { order, role } = await loadOrderForViewer(req.params.id, req.user);
@@ -154,6 +183,7 @@ export const getOrderReceipt = asyncHandler(async (req, res) => {
       "FORBIDDEN_ROLE",
     );
   }
+
   if (!PAID_STATES.includes(order.paymentStatus)) {
     throw new ApiError(
       409,
@@ -165,7 +195,9 @@ export const getOrderReceipt = asyncHandler(async (req, res) => {
 
   const [buyer, seller, payment] = await Promise.all([
     User.findById(order.buyerId).select("name email phone").lean(),
+
     User.findById(order.sellerId).select("name businessName").lean(),
+
     Payment.findOne({
       orderId: order._id,
       status: { $in: PAID_STATES },
@@ -194,6 +226,7 @@ export const getOrderReceipt = asyncHandler(async (req, res) => {
 
   if (req.query.format === "pdf") {
     const pdf = await renderReceiptPdf(receipt);
+
     res.set({
       "Content-Type": "application/pdf",
       "Content-Length": String(pdf.length),
@@ -201,6 +234,7 @@ export const getOrderReceipt = asyncHandler(async (req, res) => {
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     });
+
     return res.end(pdf);
   }
 

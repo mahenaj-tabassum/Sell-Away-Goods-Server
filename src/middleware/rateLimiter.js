@@ -15,7 +15,7 @@ const makeLimiter = ({ windowMs, limit, message, code, perUser = false }) =>
 
 export const apiLimiter = makeLimiter({
   windowMs: 15 * 60 * 1000,
-  limit: 500,
+  limit: (req) => (req.method === "GET" ? 3000 : 500),
   message: "Too many requests, please try again later.",
 });
 

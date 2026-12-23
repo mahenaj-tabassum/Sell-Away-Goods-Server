@@ -46,6 +46,7 @@ const orderSchema = new Schema(
         _id: false,
       },
     ],
+    deliveredBy: { type: String, enum: ["buyer", "seller"] },
     cancelReason: { type: String, trim: true, maxlength: 500 },
     // Refund workflow (one request per order)
     refundRequest: {

@@ -118,7 +118,11 @@ export const getPublicListing = asyncHandler(async (req, res) => {
   // Atomic: finds the listing and increases views in one step.
   // timestamps:false keeps "updatedAt" unchanged by view counts.
   const listing = await Listing.findOneAndUpdate(
-    { ...filter, _id: id },
+    {
+      ...filter,
+      _id: id,
+      status: { $in: ["approved", "sold"] },
+    },
     { $inc: { views: 1 } },
     { returnDocument: "after", timestamps: false },
   )

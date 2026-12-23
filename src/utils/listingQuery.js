@@ -16,7 +16,7 @@ export const SORTS = {
 
 // Only safe fields are exposed publicly (no seller email or phone)
 export const PUBLIC_SELECT =
-  "title description images price categoryId condition location sellerId isFeatured views createdAt";
+  "title description images price categoryId condition location sellerId isFeatured views status createdAt";
 
 export const PUBLIC_POPULATE = [
   { path: "categoryId", select: "name slug" },

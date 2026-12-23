@@ -29,7 +29,7 @@ import { paymentLimiter } from "../middleware/rateLimiter.js";
 
 const router = Router();
 
-// Buyer (fixed paths must stay above "/:id")
+// Buyer
 router.post("/", requireBuyer, paymentLimiter, createOrder);
 router.get("/my", requireBuyer, listMyOrders);
 
@@ -43,12 +43,17 @@ router.get("/admin", requireAdmin, listAdminOrders);
 router.get("/:id", requireAuth, getOrderDetails);
 router.get("/:id/receipt", requireAuth, getOrderReceipt);
 
-// Buyer actions (the buyerId is part of the database filter)
+// Buyer actions
 router.patch("/:id/cancel", requireBuyer, cancelOrder);
-router.patch("/:id/deliver", requireBuyer, markDelivered);
+
+// Buyer or seller can mark the order as delivered.
+// The controller verifies that the user belongs to this order.
+router.patch("/:id/deliver", requireAuth, markDelivered);
+
+// Only the buyer can request a refund
 router.patch("/:id/refund-request", requireBuyer, requestRefund);
 
-// Seller action (the sellerId is part of the database filter)
+// Seller action
 router.patch("/:id/ship", requireApprovedSeller, markShipped);
 
 // Admin refund handling
