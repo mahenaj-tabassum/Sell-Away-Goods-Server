@@ -8,6 +8,7 @@ import {
   getApplicationById,
   approveApplication,
   rejectApplication,
+  deleteApplication,
 } from "../controllers/sellerApplications/sellerApplication.controller.js";
 import { applicationLimiter } from "../middleware/rateLimiter.js";
 
@@ -23,5 +24,5 @@ router.get("/", requireAdmin, listApplications);
 router.get("/:id", requireAdmin, getApplicationById);
 router.patch("/:id/approve", requireAdmin, approveApplication);
 router.patch("/:id/reject", requireAdmin, rejectApplication);
-
+router.delete("/:id", requireAdmin, deleteApplication);
 export default router;

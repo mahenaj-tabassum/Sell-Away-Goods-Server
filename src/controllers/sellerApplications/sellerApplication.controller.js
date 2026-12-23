@@ -340,3 +340,19 @@ export const rejectApplication = asyncHandler(async (req, res) => {
 
   return sendResponse(res, { message: "Application rejected", data });
 });
+
+export const deleteApplication = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  assertValidObjectId(id, "application id");
+
+  const application = await SellerApplication.findByIdAndDelete(id);
+
+  if (!application) {
+    throw new ApiError(404, "Application not found");
+  }
+
+  return sendResponse(res, {
+    message: "Seller application deleted successfully",
+    data: { applicationId: id },
+  });
+});
